@@ -390,18 +390,12 @@ class S3Reporter implements Reporter {
 
     const listings: DirectoryListing[] = [];
 
-    // A Playwright report brings its own `index.html` files (the report and the
-    // trace viewer), so nothing inside a report directory gets a listing.
-    const reportDirectories = relativeKeys
-      .filter((key) => /(^|\/)playwright-report\/index\.html$/.test(key))
-      .map((key) => path.posix.dirname(key));
     const uploaded = new Set(uploadedKeys);
 
     for (const [dirPath, node] of tree.entries()) {
-      const isInReport = reportDirectories.some(
-        (report) => dirPath === report || dirPath.startsWith(`${report}/`),
-      );
-      if (isInReport) {
+      // A Playwright report brings its own `index.html` files (the report and the
+      // trace viewer), so nothing inside a report directory gets a listing.
+      if (dirPath.split("/").includes("playwright-report")) {
         continue;
       }
 
