@@ -35,9 +35,9 @@ reporter: [
       'playwright-s3-reporter',
       {
         credentials: {
-          accessKeyId: "abcd", // Required: Your AWS access key ID.
-          secretAccessKey: "xyz", // Required: Your AWS secret access key.
-        },
+          accessKeyId: "abcd", // Your AWS access key ID.
+          secretAccessKey: "xyz", // Your AWS secret access key.
+        }, // Optional: Omit to use the AWS SDK's default credential provider chain.
         endpoint: "http://playwright-s3.services.mycompany.example:9000", // Optional: The endpoint URL of the S3 service. Required for services other than AWS S3. Defaults to s3.<region>.amazonaws.com.
         sslEnabled: false, // Optional: Flag to enable or disable SSL for the connection. Defaults to true.
         region: "eu-west-rack-1", // Optional: AWS region where the S3 bucket is located.
@@ -45,6 +45,7 @@ reporter: [
         baseUploadKey: "tests/abcd/", // Optional: The base key (prefix) under which the reports will be uploaded in the bucket. Defaults to the root of the bucket.
         uploadTestResults: true, // Optional: Flag to enable or disable the upload of test results. Defaults to false.
         uploadReport: true, // Optional: Flag to enable or disable the upload of the Playwright report. Defaults to false.
+        skipUploadOnSuccess: true, // Optional: Skip the upload when the whole run passed. Defaults to false.
         updateBucketDirectory: { // Optional: Generate `index.html` directory listing files for each uploaded directory. Disabled by default.
           enabled: true, // Required: Flag to enable or disable directory listing generation. Defaults to false.
           mode: "listExisting", // Optional: "newOnly" only lists files uploaded during this run. "listExisting" also queries the bucket for previously uploaded reports. Defaults to "newOnly".
@@ -56,9 +57,19 @@ reporter: [
 ...
 ```
 
+### Authentication
+
+`credentials` is optional. When you omit it, the AWS SDK's [default credential provider chain](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html) is used, so IAM roles (EKS IRSA, ECS task roles, EC2 instance profiles) and the `AWS_*` environment variables work without any static keys or extra dependencies.
+
+### Skipping successful runs
+
+Set `skipUploadOnSuccess: true` to only upload when something went wrong, which saves storage and transfer costs. Nothing is uploaded, and no directory listings are updated, when the run passes. A run with flaky tests that passed on retry counts as passed.
+
 ### Directory listings
 
 When `updateBucketDirectory.enabled` is set to `true`, the reporter generates an `index.html` file for every directory that files get uploaded to (and, when `mode` is `listExisting`, for every directory already present in the bucket under `baseUploadKey`). Each `index.html` links to its subdirectories and files, making it easy to browse your uploaded reports directly from a browser, for example when S3 static website hosting is enabled on the bucket.
+
+Playwright report directories keep their own `index.html` files, so the report and its trace viewer stay intact.
 
 ## Usage
 

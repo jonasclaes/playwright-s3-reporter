@@ -11,7 +11,7 @@ import type {
   EndpointV2,
   UserAgent,
 } from "@smithy/types";
-import type { Reporter } from "@playwright/test/reporter";
+import type { FullResult, Reporter } from "@playwright/test/reporter";
 import { createReadStream } from "fs";
 import { readdir } from "fs/promises";
 import path from "path";
@@ -55,11 +55,14 @@ export interface UpdateBucketDirectoryOptions {
 
 export interface S3ReporterOptions {
   /**
-   * AWS credentials required for authentication.
+   * AWS credentials used for authentication.
+   * Optional. If not provided, the AWS SDK's default credential provider chain
+   * is used (environment variables, shared config, web identity tokens such as
+   * EKS IRSA, ECS task roles, EC2 instance profiles, ...).
    * @property {string} accessKeyId - AWS access key ID.
    * @property {string} secretAccessKey - AWS secret access key.
    */
-  credentials: AwsCredentialIdentity | Provider<AwsCredentialIdentity>;
+  credentials?: AwsCredentialIdentity | Provider<AwsCredentialIdentity>;
 
   /**
    * The endpoint URL of the S3 service.
@@ -120,6 +123,14 @@ export interface S3ReporterOptions {
   uploadReport?: boolean;
 
   /**
+   * Flag to skip the upload, including the directory listings, when the whole
+   * run passed. Runs with flaky tests that passed on retry count as passed.
+   * Optional. Defaults to false if not provided.
+   * @default false
+   */
+  skipUploadOnSuccess?: boolean;
+
+  /**
    * Options to control the generation of `index.html` directory listing
    * files, which make browsing the uploaded reports in a bucket much
    * easier (for example when static website hosting is enabled).
@@ -156,9 +167,20 @@ const DIRECTORY_LISTING_TEMPLATE = `<!DOCTYPE html>
 `;
 
 class S3Reporter implements Reporter {
+  private runStatus?: FullResult["status"];
+
   constructor(protected options: S3ReporterOptions) {}
 
+  onEnd(result: FullResult): void {
+    this.runStatus = result.status;
+  }
+
   async onExit(): Promise<void> {
+    if (this.options.skipUploadOnSuccess && this.runStatus === "passed") {
+      console.log(`[${S3Reporter.name}] Run passed, skipping upload.`);
+      return;
+    }
+
     console.log(`[${S3Reporter.name}] Discovering files...`);
 
     const {
@@ -368,7 +390,15 @@ class S3Reporter implements Reporter {
 
     const listings: DirectoryListing[] = [];
 
+    const uploaded = new Set(uploadedKeys);
+
     for (const [dirPath, node] of tree.entries()) {
+      // A Playwright report brings its own `index.html` files (the report and the
+      // trace viewer), so nothing inside a report directory gets a listing.
+      if (dirPath.split("/").includes("playwright-report")) {
+        continue;
+      }
+
       const parentPath = dirPath === "" ? null : path.dirname(dirPath);
 
       const content = eta.renderString(DIRECTORY_LISTING_TEMPLATE, {
@@ -382,6 +412,11 @@ class S3Reporter implements Reporter {
         .join(normalizedBase, dirPath, "index.html")
         .split(/[\\/]/g)
         .join("/");
+
+      // Never overwrite a file that was uploaded as part of this run.
+      if (uploaded.has(key)) {
+        continue;
+      }
 
       listings.push({ key, content });
     }
